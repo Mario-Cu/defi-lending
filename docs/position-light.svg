@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 470" font-family="'Trebuchet MS', 'Segoe UI', Ubuntu, sans-serif">
+<text x="20" y="28" fill="#17224a" font-size="21" font-weight="700" text-anchor="start">Alice borrows 600 against 1,500</text>
+<text x="780" y="28" fill="#56618a" font-size="17" font-weight="400" text-anchor="end">Under both limits</text>
+<rect x="20" y="62" width="760" height="44" rx="5" fill="#bcd0f8"/>
+<rect x="20" y="62" width="304" height="44" rx="5" fill="#e9a21b"/>
+<text x="32" y="90" fill="#17224a" font-size="17" font-weight="600" text-anchor="start">debt 600</text>
+<rect x="587" y="54" width="6" height="60" fill="#ffffff"/>
+<rect x="588.5" y="54" width="3" height="60" fill="#17224a"/>
+<text x="590" y="131" fill="#17224a" font-size="16" font-weight="600" text-anchor="end">can borrow up to 1,125</text>
+<rect x="663" y="54" width="6" height="60" fill="#ffffff"/>
+<rect x="664.5" y="54" width="3" height="60" fill="#b4232a"/>
+<text x="666" y="151" fill="#b4232a" font-size="16" font-weight="600" text-anchor="end">liquidated above 1,275</text>
+<text x="20" y="204" fill="#17224a" font-size="21" font-weight="700" text-anchor="start">The owner lowers the limits</text>
+<text x="780" y="204" fill="#56618a" font-size="17" font-weight="400" text-anchor="end">600 is now above 525: anyone can liquidate</text>
+<rect x="20" y="238" width="760" height="44" rx="5" fill="#bcd0f8"/>
+<rect x="20" y="238" width="304" height="44" rx="5" fill="#e9a21b"/>
+<text x="32" y="266" fill="#17224a" font-size="17" font-weight="600" text-anchor="start">debt 600</text>
+<rect x="245" y="230" width="6" height="60" fill="#ffffff"/>
+<rect x="246.5" y="230" width="3" height="60" fill="#17224a"/>
+<text x="248" y="307" fill="#17224a" font-size="16" font-weight="600" text-anchor="start">can borrow up to 450</text>
+<rect x="283" y="230" width="6" height="60" fill="#ffffff"/>
+<rect x="284.5" y="230" width="3" height="60" fill="#b4232a"/>
+<text x="286" y="327" fill="#b4232a" font-size="16" font-weight="600" text-anchor="start">liquidated above 525</text>
+<text x="20" y="380" fill="#17224a" font-size="21" font-weight="700" text-anchor="start">Keeper liquidates Alice</text>
+<text x="780" y="380" fill="#56618a" font-size="17" font-weight="400" text-anchor="end">The debt is closed, Keeper takes 660 and Alice keeps 840</text>
+<rect x="20" y="414" width="425.6" height="44" rx="5" fill="#bcd0f8"/>
+<text x="32" y="442" fill="#17224a" font-size="17" font-weight="600" text-anchor="start">840 left</text>
+<rect x="449.6" y="415" width="329.4" height="42" rx="5" fill="none" stroke="#b4232a" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="463.6" y="442" fill="#b4232a" font-size="17" font-weight="600" text-anchor="start">660 taken: 600 + 10 %</text>
+</svg>
