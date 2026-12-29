@@ -1,254 +1,257 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-/// @title Protocolo de Prestamos DeFi Simplificado
-/// @author Mario Cobreros del Caz - Master Ingenieria Informatica UVa
-/// @notice Implementa un sistema de lending descentralizado con colateralizacion.
+/// @title Simplified DeFi lending protocol
+/// @author Mario Cobreros del Caz
+/// @notice Deposit collateral, borrow against it, repay, and liquidate positions that owe too much.
+/// @dev Teaching project. Amounts are units in an internal ledger, not tokens: nothing is
+///      transferred when somebody deposits, withdraws, borrows, repays or liquidates.
+///      Collateral and debt are worth the same (1:1) and there is no interest.
 contract DeFiLending {
-
+    /// @notice Percentages are in basis points: 10000 is 100 %.
     uint256 public constant BASIS_POINTS = 10000;
-    uint256 public constant COLATERAL_INICIAL = 1000;
 
-    address public owner;
-    uint256 public ltvRatio;
-    uint256 public liquidationThreshold;
-    uint256 public liquidationPenalty;
-    uint256 public totalCollateral;
-    uint256 public totalDebt;
+    /// @notice Test collateral that every account receives the first time it takes part.
+    uint256 public constant STARTING_COLLATERAL = 1000;
 
-    enum PositionStatus { Inexistente, Activa, Liquidada }
+    /// @notice Deposits cannot take a position above this.
+    /// @dev Units are free, so without a limit one account could fill `totalCollateral`
+    ///      up to the last uint256 and make everybody else's deposit overflow.
+    uint256 public constant MAX_COLLATERAL = type(uint128).max;
 
-    struct UserPosition {
-        uint256 collateralDeposited;
-        uint256 debtAmount;
+    enum PositionStatus {
+        None, // The account has never taken part
+        Active,
+        Liquidated // Until the account deposits, borrows or liquidates again
+    }
+
+    struct Position {
+        uint256 collateral;
+        uint256 debt;
         PositionStatus status;
         uint256 lastUpdateBlock;
     }
 
-    mapping(address => UserPosition) public positions;
-    mapping(address => bool) private colateralInicialAsignado;
+    /// @notice Account that can change the risk parameters.
+    address public owner;
 
-    event CollateralDeposited(address indexed user, uint256 amount, uint256 newTotalCollateral);
+    /// @notice Loan-to-value: the most that can be borrowed, as a share of the collateral.
+    uint256 public ltvRatio = 7500;
+
+    /// @notice Debt above this share of the collateral can be liquidated.
+    uint256 public liquidationThreshold = 8500;
+
+    /// @notice Extra collateral that the liquidator takes, as a share of the debt.
+    uint256 public liquidationPenalty = 1000;
+
+    /// @notice Sum of the collateral of every position.
+    uint256 public totalCollateral;
+
+    /// @notice Sum of the debt of every position.
+    uint256 public totalDebt;
+
+    mapping(address => Position) public positions;
+
+    event CollateralDeposited(address indexed user, uint256 amount, uint256 newCollateral);
     event CollateralWithdrawn(address indexed user, uint256 amount, uint256 remainingCollateral);
-    event LoanTaken(address indexed borrower, uint256 amount, uint256 totalDebtAfter);
+    event LoanTaken(address indexed borrower, uint256 amount, uint256 newDebt);
     event LoanRepaid(address indexed borrower, uint256 amount, uint256 remainingDebt);
-    event PositionLiquidated(address indexed liquidatedUser, address indexed liquidator, uint256 debtRepaid, uint256 collateralSeized);
-    event RiskParametersUpdated(uint256 newLTV, uint256 newLiquidationThreshold, uint256 newLiquidationPenalty);
-
-    constructor() {
-        owner = msg.sender;
-        ltvRatio = 7500;
-        liquidationThreshold = 8500;
-        liquidationPenalty = 1000;
-    }
+    event PositionLiquidated(
+        address indexed liquidatedUser,
+        address indexed liquidator,
+        uint256 debtRepaid,
+        uint256 collateralSeized
+    );
+    event RiskParametersUpdated(uint256 ltvRatio, uint256 liquidationThreshold, uint256 liquidationPenalty);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     modifier onlyOwner() {
-        require(msg.sender == owner, "Solo el owner puede ejecutar");
+        require(msg.sender == owner, "Only the owner can do this");
         _;
     }
 
-    function transferirPropiedad(address _nuevoOwner) public onlyOwner {
-        require(_nuevoOwner != address(0), "Owner no valido");
-        owner = _nuevoOwner;
+    constructor() {
+        owner = msg.sender;
+        emit OwnershipTransferred(address(0), msg.sender);
     }
 
-    function actualizarParametrosRiesgo(
-        uint256 _ltvRatio,
-        uint256 _liquidationThreshold,
-        uint256 _liquidationPenalty
-    ) public onlyOwner {
-        require(_ltvRatio <= BASIS_POINTS, "LTV no puede superar 100%");
-        require(_liquidationThreshold <= BASIS_POINTS, "Threshold no puede superar 100%");
-        require(_liquidationThreshold > _ltvRatio, "Threshold debe ser mayor que LTV");
-        require(_liquidationPenalty <= 5000, "Penalizacion maxima 50%");
+    // --- Users -------------------------------------------------------------------------
 
-        ltvRatio = _ltvRatio;
-        liquidationThreshold = _liquidationThreshold;
-        liquidationPenalty = _liquidationPenalty;
+    /// @notice Add collateral to your position.
+    function deposit(uint256 amount) external {
+        require(amount > 0, "Amount must be greater than zero");
+        require(amount <= MAX_COLLATERAL, "Deposit is too large");
+        Position storage position = _open(msg.sender);
+        require(position.collateral + amount <= MAX_COLLATERAL, "Deposit is too large");
 
-        emit RiskParametersUpdated(_ltvRatio, _liquidationThreshold, _liquidationPenalty);
+        position.collateral += amount;
+        totalCollateral += amount;
+
+        emit CollateralDeposited(msg.sender, amount, position.collateral);
     }
 
-    function deposit(uint256 _amount) public {
-        require(_amount > 0, "Monto debe ser mayor a cero");
-        _asignarColateralInicialSiHaceFalta(msg.sender);
+    /// @notice Take collateral out, as long as what stays still covers your debt.
+    function withdraw(uint256 amount) external {
+        require(amount > 0, "Amount must be greater than zero");
+        Position storage position = positions[msg.sender];
+        require(position.collateral >= amount, "Not enough collateral");
 
-        if (positions[msg.sender].status == PositionStatus.Inexistente) {
-            positions[msg.sender].status = PositionStatus.Activa;
+        uint256 collateralAfter = position.collateral - amount;
+        require(position.debt <= _maxDebt(collateralAfter), "Remaining collateral would not cover the debt");
+
+        position.collateral = collateralAfter;
+        position.lastUpdateBlock = block.number;
+        totalCollateral -= amount;
+
+        emit CollateralWithdrawn(msg.sender, amount, collateralAfter);
+    }
+
+    /// @notice Borrow against your collateral, up to the loan-to-value ratio.
+    function borrow(uint256 amount) external {
+        require(amount > 0, "Amount must be greater than zero");
+        Position storage position = _open(msg.sender);
+        require(amount <= _available(position), "Loan exceeds the loan-to-value limit");
+
+        position.debt += amount;
+        totalDebt += amount;
+
+        emit LoanTaken(msg.sender, amount, position.debt);
+    }
+
+    /// @notice Pay back part or all of your debt. Anything above the debt is ignored.
+    function repay(uint256 amount) external {
+        require(amount > 0, "Amount must be greater than zero");
+        Position storage position = positions[msg.sender];
+        require(position.debt > 0, "There is no debt to repay");
+
+        if (amount > position.debt) {
+            amount = position.debt;
         }
 
-        positions[msg.sender].collateralDeposited += _amount;
-        positions[msg.sender].lastUpdateBlock = block.number;
-        totalCollateral += _amount;
+        position.debt -= amount;
+        position.lastUpdateBlock = block.number;
+        totalDebt -= amount;
 
-        emit CollateralDeposited(msg.sender, _amount, positions[msg.sender].collateralDeposited);
+        emit LoanRepaid(msg.sender, amount, position.debt);
     }
 
-    function withdraw(uint256 _amount) public {
-        require(_amount > 0, "Monto debe ser mayor a cero");
-        
-        UserPosition storage position = positions[msg.sender];
-        
-        require(position.status == PositionStatus.Activa, "No tienes posicion activa");
-        require(position.collateralDeposited >= _amount, "Colateral insuficiente");
+    /// @notice Close the debt of a position over the liquidation threshold and take the same
+    ///         amount of its collateral, plus the penalty.
+    /// @dev The debt is taken as paid by the liquidator outside this ledger, like in `repay`.
+    ///      What is left of the collateral still belongs to `user`, who can withdraw it.
+    function liquidate(address user) external {
+        require(user != msg.sender, "You cannot liquidate yourself");
+        Position storage position = positions[user];
+        (bool liquidatable, ) = isLiquidatable(user);
+        require(liquidatable, "Position is not liquidatable");
 
-        uint256 collateralAfter = position.collateralDeposited - _amount;
-
-        if (position.debtAmount > 0) {
-            uint256 maxDebtAllowed = (collateralAfter * ltvRatio) / BASIS_POINTS;
-            require(position.debtAmount <= maxDebtAllowed, "Retiro dejaria posicion sub-colateralizada");
+        uint256 debtRepaid = position.debt;
+        uint256 seized = debtRepaid + (debtRepaid * liquidationPenalty) / BASIS_POINTS;
+        if (seized > position.collateral) {
+            seized = position.collateral;
         }
 
-        position.collateralDeposited = collateralAfter;
+        position.collateral -= seized;
+        position.debt = 0;
+        position.status = PositionStatus.Liquidated;
         position.lastUpdateBlock = block.number;
-        totalCollateral -= _amount;
-
-        emit CollateralWithdrawn(msg.sender, _amount, collateralAfter);
-    }
-
-    function borrow(uint256 _amount) public {
-        require(_amount > 0, "Monto debe ser mayor a cero");
-        _asignarColateralInicialSiHaceFalta(msg.sender);
-
-        UserPosition storage position = positions[msg.sender];
-
-        require(position.status == PositionStatus.Activa, "Debes depositar colateral primero");
-        require(position.collateralDeposited > 0, "No tienes colateral depositado");
-
-        uint256 newTotalDebt = position.debtAmount + _amount;
-        uint256 maxDebtAllowed = (position.collateralDeposited * ltvRatio) / BASIS_POINTS;
-        require(newTotalDebt <= maxDebtAllowed, "Prestamo excede el LTV permitido");
-
-        position.debtAmount = newTotalDebt;
-        position.lastUpdateBlock = block.number;
-        totalDebt += _amount;
-
-        emit LoanTaken(msg.sender, _amount, newTotalDebt);
-    }
-
-    function repay(uint256 _amount) public {
-        require(_amount > 0, "Monto debe ser mayor a cero");
-
-        UserPosition storage position = positions[msg.sender];
-
-        require(position.status == PositionStatus.Activa, "No tienes posicion activa");
-        require(position.debtAmount > 0, "No tienes deuda que repagar");
-
-        uint256 amountToRepay = _amount;
-        if (amountToRepay > position.debtAmount) {
-            amountToRepay = position.debtAmount;
-        }
-
-        position.debtAmount -= amountToRepay;
-        position.lastUpdateBlock = block.number;
-        totalDebt -= amountToRepay;
-
-        emit LoanRepaid(msg.sender, amountToRepay, position.debtAmount);
-    }
-
-    function liquidate(address _user) public {
-        require(_user != address(0), "Direccion invalida");
-        require(_user != msg.sender, "No puedes liquidarte a ti mismo");
-
-        UserPosition storage position = positions[_user];
-
-        require(position.status == PositionStatus.Activa, "Posicion no activa");
-        require(position.debtAmount > 0, "Posicion no tiene deuda");
-
-        uint256 healthFactor = (position.collateralDeposited * liquidationThreshold) / BASIS_POINTS;
-        require(position.debtAmount > healthFactor, "Posicion no es liquidable");
-
-        uint256 collateralToSeize = position.debtAmount + (position.debtAmount * liquidationPenalty) / BASIS_POINTS;
-
-        if (collateralToSeize > position.collateralDeposited) {
-            collateralToSeize = position.collateralDeposited;
-        }
-
-        uint256 debtRepaid = position.debtAmount;
-
-        position.collateralDeposited -= collateralToSeize;
-        position.debtAmount = 0;
-        position.status = PositionStatus.Liquidada;
-        position.lastUpdateBlock = block.number;
-
-        totalCollateral -= collateralToSeize;
         totalDebt -= debtRepaid;
 
-        _asignarColateralInicialSiHaceFalta(msg.sender);
-        if (positions[msg.sender].status == PositionStatus.Inexistente) {
-            positions[msg.sender].status = PositionStatus.Activa;
-        }
-        positions[msg.sender].collateralDeposited += collateralToSeize;
+        // The collateral changes hands inside the protocol, so `totalCollateral` stays the same.
+        _open(msg.sender).collateral += seized;
 
-        emit PositionLiquidated(_user, msg.sender, debtRepaid, collateralToSeize);
+        emit PositionLiquidated(user, msg.sender, debtRepaid, seized);
     }
 
-    function obtenerMiPosicion() public view returns (
-        uint256 collateral,
-        uint256 debt,
-        PositionStatus status,
-        uint256 maxBorrowable
-    ) {
-        UserPosition storage position = positions[msg.sender];
-        collateral = position.collateralDeposited;
-        debt = position.debtAmount;
-        status = position.status;
-        
-        uint256 maxDebt = (collateral * ltvRatio) / BASIS_POINTS;
-        maxBorrowable = maxDebt > debt ? maxDebt - debt : 0;
+    // --- Owner -------------------------------------------------------------------------
+
+    function transferOwnership(address newOwner) external onlyOwner {
+        require(newOwner != address(0), "New owner cannot be the zero address");
+        emit OwnershipTransferred(owner, newOwner);
+        owner = newOwner;
     }
 
-    function obtenerPosicionUsuario(address _user) public view returns (UserPosition memory) {
-        return positions[_user];
+    /// @notice Change the limits for every position, open ones included.
+    /// @dev With a fixed price and no interest, this is the only way a position can
+    ///      become liquidatable.
+    function setRiskParameters(uint256 newLtv, uint256 newThreshold, uint256 newPenalty) external onlyOwner {
+        require(newLtv > 0, "Loan-to-value must be greater than zero");
+        require(newThreshold > newLtv, "Threshold must be above the loan-to-value");
+        require(newThreshold <= BASIS_POINTS, "Threshold cannot exceed 100%");
+        require(newPenalty <= 5000, "Penalty cannot exceed 50%");
+
+        ltvRatio = newLtv;
+        liquidationThreshold = newThreshold;
+        liquidationPenalty = newPenalty;
+
+        emit RiskParametersUpdated(newLtv, newThreshold, newPenalty);
     }
 
-    function esLiquidable(address _user) public view returns (bool liquidable, uint256 healthRatio) {
-        UserPosition storage position = positions[_user];
-        
-        if (position.debtAmount == 0 || position.collateralDeposited == 0) {
+    // --- Reading -----------------------------------------------------------------------
+
+    /// @notice A position, and how much more it can borrow.
+    function positionOf(address user)
+        external
+        view
+        returns (uint256 collateral, uint256 debt, PositionStatus status, uint256 maxBorrowable)
+    {
+        Position storage position = positions[user];
+        return (position.collateral, position.debt, position.status, _available(position));
+    }
+
+    /// @notice Whether a position can be liquidated.
+    /// @return liquidatable True when the debt is above the liquidation threshold.
+    /// @return limitUsed Debt as a share of the most it can reach, in basis points.
+    ///         Rounded down, so exactly 10000 can be on either side of the limit.
+    function isLiquidatable(address user) public view returns (bool liquidatable, uint256 limitUsed) {
+        Position storage position = positions[user];
+        if (position.debt == 0) {
             return (false, 0);
         }
-
-        uint256 maxDebtBeforeLiquidation = (position.collateralDeposited * liquidationThreshold) / BASIS_POINTS;
-        
-        healthRatio = (position.debtAmount * BASIS_POINTS) / maxDebtBeforeLiquidation;
-        liquidable = position.debtAmount > maxDebtBeforeLiquidation;
+        // Compared without dividing first: small positions would round down to a limit of zero.
+        uint256 limit = position.collateral * liquidationThreshold;
+        uint256 debt = position.debt * BASIS_POINTS;
+        return (debt > limit, (debt * BASIS_POINTS) / limit);
     }
 
-    function obtenerEstadisticasProtocolo() public view returns (
-        uint256 _totalCollateral,
-        uint256 _totalDebt,
-        uint256 utilizationRate
-    ) {
-        _totalCollateral = totalCollateral;
-        _totalDebt = totalDebt;
-        
-        if (totalCollateral > 0) {
-            utilizationRate = (totalDebt * BASIS_POINTS) / totalCollateral;
-        } else {
-            utilizationRate = 0;
-        }
+    /// @return collateral Total collateral.
+    /// @return debt Total debt.
+    /// @return utilization Debt as a share of the collateral, in basis points.
+    function protocolStats() external view returns (uint256 collateral, uint256 debt, uint256 utilization) {
+        collateral = totalCollateral;
+        debt = totalDebt;
+        utilization = collateral == 0 ? 0 : (debt * BASIS_POINTS) / collateral;
     }
 
-    function obtenerParametrosRiesgo() public view returns (
-        uint256 _ltvRatio,
-        uint256 _liquidationThreshold,
-        uint256 _liquidationPenalty
-    ) {
+    function riskParameters() external view returns (uint256 ltv, uint256 threshold, uint256 penalty) {
         return (ltvRatio, liquidationThreshold, liquidationPenalty);
     }
 
-    function calcularColateralNecesario(uint256 _borrowAmount) public view returns (uint256) {
-        return (_borrowAmount * BASIS_POINTS) / ltvRatio;
+    /// @notice The least collateral that allows a loan of `amount`, rounded up.
+    function collateralNeeded(uint256 amount) external view returns (uint256) {
+        return (amount * BASIS_POINTS + ltvRatio - 1) / ltvRatio;
     }
 
-    function _asignarColateralInicialSiHaceFalta(address _usuario) internal {
-        if (!colateralInicialAsignado[_usuario]) {
-            positions[_usuario].collateralDeposited = COLATERAL_INICIAL;
-            positions[_usuario].status = PositionStatus.Activa;
-            totalCollateral += COLATERAL_INICIAL;
-            colateralInicialAsignado[_usuario] = true;
+    // --- Internal ----------------------------------------------------------------------
+
+    /// @dev Marks the position as active and, the first time, gives it the starting collateral.
+    function _open(address user) internal returns (Position storage position) {
+        position = positions[user];
+        if (position.status == PositionStatus.None) {
+            position.collateral = STARTING_COLLATERAL;
+            totalCollateral += STARTING_COLLATERAL;
+            emit CollateralDeposited(user, STARTING_COLLATERAL, STARTING_COLLATERAL);
         }
+        position.status = PositionStatus.Active;
+        position.lastUpdateBlock = block.number;
+    }
+
+    function _maxDebt(uint256 collateral) internal view returns (uint256) {
+        return (collateral * ltvRatio) / BASIS_POINTS;
+    }
+
+    function _available(Position storage position) internal view returns (uint256) {
+        uint256 maxDebt = _maxDebt(position.collateral);
+        return maxDebt > position.debt ? maxDebt - position.debt : 0;
     }
 }
-
