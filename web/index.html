@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DeFi lending</title>
+  <meta name="description" content="Deposit collateral, borrow against it and see when a position can be liquidated.">
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <p class="name">DeFi lending</p>
+    <div class="account">
+      <label id="account-label" for="account">Acting as</label>
+      <select id="account"></select>
+      <button id="wallet" class="quiet" type="button" hidden>Use MetaMask</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="mine" aria-labelledby="summary">
+      <h1 id="summary">Connecting…</h1>
+      <div id="my-bar"></div>
+
+      <form id="operations">
+        <label for="amount">Amount</label>
+        <div class="row">
+          <input id="amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="500">
+          <button name="operation" value="deposit">Deposit</button>
+          <button name="operation" value="withdraw">Withdraw</button>
+          <button name="operation" value="borrow">Borrow</button>
+          <button name="operation" value="repay">Repay</button>
+        </div>
+      </form>
+      <p id="message" role="status"></p>
+    </section>
+
+    <section aria-labelledby="everyone-title">
+      <h2 id="everyone-title">Everyone's positions</h2>
+      <p id="totals"></p>
+      <ul id="everyone"></ul>
+    </section>
+
+    <section aria-labelledby="limits-title">
+      <h2 id="limits-title">Limits</h2>
+      <p id="limits-note"></p>
+      <form id="limits">
+        <fieldset>
+          <legend class="sr-only">Limits, in percent</legend>
+          <label>Borrow up to <span><input name="ltv" inputmode="decimal" autocomplete="off"> % of the collateral</span></label>
+          <label>Liquidate above <span><input name="threshold" inputmode="decimal" autocomplete="off"> % of the collateral</span></label>
+          <label>Liquidator's bonus <span><input name="penalty" inputmode="decimal" autocomplete="off"> % of the debt</span></label>
+          <button>Change limits</button>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <p>Units in a teaching ledger, not real money. Contract <code id="contract"></code></p>
+    <p>Mario Cobreros del Caz. Master's in Computer Engineering, University of Valladolid.</p>
+  </footer>
+</body>
+</html>

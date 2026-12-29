@@ -1,0 +1,116 @@
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("vendor/font.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#ffffff, #121a35);
+  --ink: light-dark(#17224a, #e9eefc);
+  --muted: light-dark(#56618a, #a3afd4);
+  --line: light-dark(#ccd6ec, #34406b);
+  --collateral: light-dark(#bcd0f8, #35508f);
+  --debt: light-dark(#e9a21b, #f0b13c);
+  --danger: light-dark(#b4232a, #ff8d85);
+  --on-danger: light-dark(#ffffff, #121a35);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.0625rem/1.5 "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+header, .account, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+header { justify-content: space-between; }
+.name { font-weight: 700; }
+.account label, #totals, #limits-note, footer { color: var(--muted); }
+
+h1 {
+  max-width: 24ch;
+  margin: clamp(2.5rem, 8vw, 5rem) 0 2rem;
+  font-size: clamp(2rem, 6vw, 3.75rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+
+/* The bar: its whole length is the collateral, the filled part is the debt */
+.bar { position: relative; height: 1.1rem; background: var(--collateral); border-radius: 3px; }
+.bar .owed { position: absolute; inset: 0 auto 0 0; background: var(--debt); border-radius: 3px 0 0 3px; transition: width 0.6s; }
+.bar .limit { position: absolute; top: -0.3rem; bottom: -0.3rem; width: 3px; margin-left: -1.5px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--paper); transition: left 0.6s; }
+.bar .limit.liquidation { background: var(--danger); }
+.bar.empty { background: none; border: 2px dashed var(--line); }
+
+.bar.large { height: 4.5rem; margin: 3rem 0 2.8rem; border-radius: 6px; }
+.bar.large .owed { border-radius: 6px 0 0 6px; }
+.bar.large .limit { top: -0.7rem; bottom: -0.7rem; }
+.bar .tag { position: absolute; right: 0; width: max-content; font-size: 0.95rem; font-weight: 600; line-height: 1.2; }
+.bar .liquidation .tag { right: auto; left: 0; color: var(--danger); }
+.bar .borrow .tag { top: -1.5rem; }
+.bar .liquidation .tag { bottom: -1.5rem; }
+/* Near an edge, the tag grows towards the other side */
+.bar .limit.flip-right .tag { right: auto; left: 0; }
+.bar .limit.flip-left .tag { left: auto; right: 0; }
+
+form label { display: block; font-weight: 600; }
+.row { margin-top: 0.3rem; }
+input, select, button {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+#amount { width: 9rem; }
+button { background: var(--ink); color: var(--paper); font-weight: 600; cursor: pointer; }
+button.quiet { background: none; color: inherit; }
+button.liquidate { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+button:hover:not(:disabled) { filter: brightness(1.2); }
+:is(button, input, select):disabled { opacity: 0.45; cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--debt); outline-offset: 2px; }
+
+#message { min-height: 1.5em; margin-top: 0.9rem; font-weight: 600; }
+#message.error { color: var(--danger); }
+
+main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 3.5rem clamp(2rem, 6vw, 5rem); }
+.mine { grid-column: 1 / -1; }
+#totals, #limits-note { margin: 0.4rem 0 1.4rem; }
+
+#everyone { display: grid; gap: 1.6rem; padding: 0; list-style: none; }
+#everyone .who { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.2rem 1rem; margin-bottom: 0.6rem; }
+#everyone .who b { font-weight: 700; }
+#everyone .over { color: var(--danger); font-weight: 600; }
+#everyone .liquidate { margin-top: 0.9rem; }
+#everyone .bar { margin-bottom: 0.5rem; }
+
+fieldset { display: grid; gap: 1rem; padding: 0; border: 0; min-width: 0; }
+fieldset label span { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.2rem; font-weight: 400; }
+fieldset input { width: 5.5rem; }
+fieldset button { justify-self: start; }
+
+footer { margin-top: 4rem; font-size: 0.95rem; }
+code { font: inherit; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 48rem) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #amount { width: 100%; }
+  #operations button { flex: 1 1 40%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
